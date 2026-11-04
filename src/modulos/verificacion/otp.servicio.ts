@@ -12,6 +12,7 @@ import type { OtpPurpose } from "@prisma/client";
 const OTP_TTL_MS: Record<OtpPurpose, number> = {
   REGISTER: 30 * 60 * 1000,
   PASSWORD_RESET: 10 * 60 * 1000,
+  TRANSFER: 10 * 60 * 1000,
   PROFILE_UPDATE: 10 * 60 * 1000,
 };
 
@@ -36,6 +37,7 @@ function generarCodigo() {
 const TEXTO_CORREO: Record<OtpPurpose, { subject: string; heading: string }> = {
   REGISTER: { subject: "Tu código de verificación NovaBank", heading: "Verifica tu cuenta" },
   PASSWORD_RESET: { subject: "Recupera tu contraseña de NovaBank", heading: "Recuperar contraseña" },
+  TRANSFER: { subject: "Código para confirmar tu transferencia", heading: "Confirmar transferencia" },
   PROFILE_UPDATE: { subject: "Código para confirmar tu cambio de datos", heading: "Confirmar cambio de datos" },
 };
 
@@ -241,6 +243,14 @@ export async function solicitarOtpRestablecerContrasena(correo: string): Promise
 
 export async function verificarOtpRestablecerContrasena(correo: string, codigo: string): Promise<void> {
   await verificarOtp(correo, codigo, "PASSWORD_RESET");
+}
+
+export async function solicitarOtpTransferencia(correo: string): Promise<void> {
+  await solicitarOtp(correo, "TRANSFER");
+}
+
+export async function verificarOtpTransferencia(correo: string, codigo: string): Promise<void> {
+  await verificarOtp(correo, codigo, "TRANSFER");
 }
 
 export async function solicitarOtpPerfil(correo: string): Promise<void> {

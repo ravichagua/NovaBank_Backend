@@ -10,6 +10,9 @@ import { verificationRouter } from "./modulos/verificacion/verificacion.rutas";
 import { accountRouter } from "./modulos/cuenta/cuenta.rutas";
 import { transactionsRouter } from "./modulos/transacciones/transacciones.rutas";
 import { profileRouter } from "./modulos/perfil/perfil.rutas";
+import { payeesRouter } from "./modulos/destinatarios/destinatarios.rutas";
+import { transfersRouter } from "./modulos/transferencias/transferencias.rutas";
+import { qrRouter } from "./modulos/qr/qr.rutas";
 
 export function crearApp() {
   const app = express();
@@ -29,6 +32,9 @@ export function crearApp() {
   app.use("/api/account", accountRouter);
   app.use("/api/transactions", transactionsRouter);
   app.use("/api/profile", profileRouter);
+  app.use("/api/payees", payeesRouter);
+  app.use("/api/transfers", transfersRouter);
+  app.use("/api/qr", qrRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

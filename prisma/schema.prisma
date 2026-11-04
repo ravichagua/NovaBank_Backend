@@ -31,6 +31,7 @@ model User {
   loginEvents   LoginEvent[]
   faceReference FaceReference?
   account       Account?
+  payees        Payee[]
   auditLogs     AuditLog[]
 
   createdAt DateTime @default(now()) @map("creado_en")
@@ -87,6 +88,7 @@ model LoginEvent {
 enum OtpPurpose {
   REGISTER
   PASSWORD_RESET
+  TRANSFER
   PROFILE_UPDATE
 
   @@map("proposito_otp")
@@ -217,9 +219,28 @@ model Transaction {
   @@map("transacciones")
 }
 
+model Payee {
+  id            String   @id @default(uuid())
+  userId        String   @map("usuario_id")
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name          String   @map("nombre")
+  bank          String   @map("banco")
+  accountNumber String   @map("numero_cuenta")
+  initials      String   @map("iniciales")
+  inactive      Boolean  @default(false) @map("inactivo")
+
+  createdAt     DateTime @default(now()) @map("creado_en")
+
+  @@index([userId])
+  @@map("beneficiarios")
+}
+
 enum AuditCategory {
   SESION
+  TRANSFERENCIA
   TARJETA
+  QR
   PERFIL
 
   @@map("categoria_auditoria")

@@ -18,7 +18,8 @@ export async function registrarTransaccion(
   db: Db,
   _idUsuario: string,
   idCuenta: string,
-  entrada: NuevaEntradaTransaccion
+  entrada: NuevaEntradaTransaccion,
+  _notificacion?: { title: string; body: string; icon?: string; iconBg?: string; iconFg?: string } | null
 ) {
   const transaccion = await db.transaction.create({
     data: {

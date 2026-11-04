@@ -16,6 +16,7 @@ import type {
 } from "./autenticacion.validadores";
 import { solicitarOtpRestablecerContrasena, verificarOtpRestablecerContrasena, verificarOtpRegistro } from "../verificacion/otp.servicio";
 import { crearCuentaParaUsuario } from "../cuenta/cuenta.servicio";
+import { sembrarBeneficiariosPorDefecto } from "../destinatarios/destinatarios.servicio";
 import { compareFaces } from "../verificacion/rostro.servicio";
 import { subirReferenciaFacial } from "../../libreria/cloudinary";
 import { registrarAuditoria } from "../auditoria/auditoria.servicio";
@@ -71,6 +72,7 @@ export async function registrar(entrada: EntradaRegistro, metaSolicitud: MetaSol
       },
     });
     await crearCuentaParaUsuario(tx, creado.id);
+    await sembrarBeneficiariosPorDefecto(tx, creado.id);
     return creado;
   });
 
