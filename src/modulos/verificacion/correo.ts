@@ -28,7 +28,7 @@ export async function enviarCorreo(destinatario: string, asunto: string, html: s
     });
 
     if (!respuesta.ok) {
-      console.error("Error de Brevo:", respuesta.status, await respuesta.text().catch(() => ""));
+      console.error("Error de Brevo:", respuesta.status);
       throw new ErrorHttp(502, "No se pudo enviar el correo, intenta de nuevo");
     }
     return;
@@ -49,7 +49,7 @@ export async function enviarCorreo(destinatario: string, asunto: string, html: s
       }),
     });
     if (!respuesta.ok) {
-      console.error("Error de Resend:", respuesta.status, await respuesta.text().catch(() => ""));
+      console.error("Error de Resend:", respuesta.status);
       throw new ErrorHttp(502, "No se pudo enviar el correo, intenta de nuevo");
     }
     return;

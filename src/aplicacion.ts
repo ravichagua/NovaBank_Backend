@@ -14,6 +14,12 @@ import { payeesRouter } from "./modulos/destinatarios/destinatarios.rutas";
 import { transfersRouter } from "./modulos/transferencias/transferencias.rutas";
 import { qrRouter } from "./modulos/qr/qr.rutas";
 
+import { billsRouter } from "./modulos/servicios/servicios.rutas";
+import { securityRouter } from "./modulos/seguridad/seguridad.rutas";
+import { statementsRouter } from "./modulos/estados-cuenta/estados-cuenta.rutas";
+import { notificationsRouter } from "./modulos/notificaciones/notificaciones.rutas";
+import { withdrawalsRouter } from "./modulos/retiros/retiros.rutas";
+
 export function crearApp() {
   const app = express();
 
@@ -35,6 +41,12 @@ export function crearApp() {
   app.use("/api/payees", payeesRouter);
   app.use("/api/transfers", transfersRouter);
   app.use("/api/qr", qrRouter);
+
+  app.use("/api/bills", billsRouter);
+  app.use("/api/security", securityRouter);
+  app.use("/api/statements", statementsRouter);
+  app.use("/api/notifications", notificationsRouter);
+  app.use("/api/withdrawals", withdrawalsRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

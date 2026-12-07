@@ -1,7 +1,10 @@
-import { Prisma } from "@prisma/client";
+import { Prisma } from "../../generado/prisma/client";
+import { ErrorHttp } from "../../intermediarios/manejadorErrores";
 import { prisma } from "../../libreria/prisma";
 
 type Db = typeof prisma | Prisma.TransactionClient;
+type Contacto = { name: string; bank: string; accountNumber: string };
+const camposContacto = { id: true, name: true, bank: true, accountNumber: true, initials: true, inactive: true } as const;
 
 function inicialesDe(nombre: string) {
   return (
@@ -30,10 +33,10 @@ export async function sembrarBeneficiariosPorDefecto(db: Db, idUsuario: string) 
 }
 
 export async function listarBeneficiarios(idUsuario: string) {
-  return prisma.payee.findMany({ where: { userId: idUsuario }, orderBy: { createdAt: "asc" } });
+  return prisma.payee.findMany({ where: { userId: idUsuario }, orderBy: { createdAt: "asc" }, select: camposContacto });
 }
 
-export async function crearBeneficiario(idUsuario: string, entrada: { name: string; bank: string; accountNumber: string }) {
+export async function crearBeneficiario(idUsuario: string, entrada: Contacto) {
   return prisma.payee.create({
     data: {
       userId: idUsuario,
@@ -42,5 +45,21 @@ export async function crearBeneficiario(idUsuario: string, entrada: { name: stri
       accountNumber: entrada.accountNumber.trim(),
       initials: inicialesDe(entrada.name),
     },
+    select: camposContacto,
   });
+}
+
+export async function actualizarBeneficiario(userId: string, id: string, entrada: Contacto) {
+  const [beneficiario] = await prisma.payee.updateManyAndReturn({
+    where: { id, userId },
+    data: { ...entrada, initials: inicialesDe(entrada.name) },
+    select: camposContacto,
+  });
+  if (!beneficiario) throw new ErrorHttp(404, "Beneficiario no encontrado");
+  return beneficiario;
+}
+
+export async function eliminarBeneficiario(userId: string, id: string) {
+  const resultado = await prisma.payee.deleteMany({ where: { id, userId } });
+  if (!resultado.count) throw new ErrorHttp(404, "Beneficiario no encontrado");
 }

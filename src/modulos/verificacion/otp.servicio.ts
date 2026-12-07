@@ -3,7 +3,7 @@ import { prisma } from "../../libreria/prisma";
 import { ErrorHttp } from "../../intermediarios/manejadorErrores";
 import { enviarCorreo } from "./correo";
 import { env } from "../../configuracion/entorno";
-import type { OtpPurpose } from "@prisma/client";
+import type { OtpPurpose } from "../../generado/prisma/client";
 
 // El registro es el único flujo donde el código se verifica bastante antes
 // de completarse (justo al escribir el correo, mucho antes de terminar la
@@ -31,7 +31,7 @@ function hashDeCodigo(codigo: string) {
 }
 
 function generarCodigo() {
-  return String(Math.floor(100000 + Math.random() * 900000));
+  return String(crypto.randomInt(100000, 1000000));
 }
 
 const TEXTO_CORREO: Record<OtpPurpose, { subject: string; heading: string }> = {
@@ -72,20 +72,22 @@ async function solicitarOtp(correo: string, proposito: OtpPurpose): Promise<void
     throw new ErrorHttp(429, `Superaste el número de intentos permitidos. Vuelve a intentarlo en ${minutosRestantes} minutos.`);
   }
 
-  // Solo el código solicitado más recientemente debe ser válido.
-  await prisma.emailOtp.updateMany({
-    where: { email: correo, purpose: proposito, consumedAt: null },
-    data: { consumedAt: new Date() },
-  });
-
   const codigo = generarCodigo();
-  await prisma.emailOtp.create({
-    data: {
-      email: correo,
-      purpose: proposito,
-      codeHash: hashDeCodigo(codigo),
-      expiresAt: new Date(Date.now() + OTP_TTL_MS[proposito]),
-    },
+  await prisma.$transaction(async (tx) => {
+    // Serializa la emisión por correo y propósito para dejar un solo código pendiente.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${correo}), hashtext(${proposito}))`;
+    await tx.emailOtp.updateMany({
+      where: { email: correo, purpose: proposito, consumedAt: null },
+      data: { consumedAt: new Date() },
+    });
+    await tx.emailOtp.create({
+      data: {
+        email: correo,
+        purpose: proposito,
+        codeHash: hashDeCodigo(codigo),
+        expiresAt: new Date(Date.now() + OTP_TTL_MS[proposito]),
+      },
+    });
   });
 
   const texto = TEXTO_CORREO[proposito];
@@ -210,15 +212,20 @@ async function verificarOtp(correo: string, codigo: string, proposito: OtpPurpos
   }
 
   if (hashDeCodigo(codigo) !== otp.codeHash) {
-    await prisma.emailOtp.update({ where: { id: otp.id }, data: { attempts: otp.attempts + 1 } });
+    await prisma.emailOtp.update({ where: { id: otp.id }, data: { attempts: { increment: 1 } } });
     await registrarIntentoFallido(correo, proposito);
     throw new ErrorHttp(400, "Código incorrecto");
   }
 
-  await limpiarBloqueo(correo, proposito);
   if (consumir) {
-    await prisma.emailOtp.update({ where: { id: otp.id }, data: { consumedAt: new Date() } });
+    const ahora = new Date();
+    const cambio = await prisma.emailOtp.updateMany({
+      where: { id: otp.id, consumedAt: null, expiresAt: { gt: ahora }, attempts: { lt: MAX_INTENTOS } },
+      data: { consumedAt: ahora },
+    });
+    if (cambio.count !== 1) throw new ErrorHttp(400, "El código expiró o ya fue utilizado");
   }
+  await limpiarBloqueo(correo, proposito);
 }
 
 export async function solicitarOtpRegistro(correo: string): Promise<void> {

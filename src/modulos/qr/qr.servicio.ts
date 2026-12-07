@@ -1,30 +1,16 @@
+import { Prisma } from "../../generado/prisma/client";
+import { bloquearCuenta, debitarConLimite } from "../seguridad/operaciones.servicio";
 import { prisma } from "../../libreria/prisma";
-import { ErrorHttp } from "../../intermediarios/manejadorErrores";
 import { registrarTransaccion } from "../transacciones/transacciones.servicio";
 import type { EntradaPagoQr } from "./qr.validadores";
 import { registrarAuditoria } from "../auditoria/auditoria.servicio";
 import type { MetaSolicitud } from "../../libreria/metaSolicitud";
 
 export async function pagarQr(idUsuario: string, entrada: EntradaPagoQr, metaSolicitud?: MetaSolicitud) {
-  const [cuenta, usuario] = await Promise.all([
-    prisma.account.findUnique({ where: { userId: idUsuario } }),
-    prisma.user.findUniqueOrThrow({ where: { id: idUsuario } }),
-  ]);
-  if (!cuenta) throw new ErrorHttp(404, "Cuenta no encontrada");
-  if (Number(cuenta.availableBalance) < entrada.amount) {
-    await registrarAuditoria({
-      userId: idUsuario,
-      category: "QR",
-      action: "qr_payment_failed_insufficient_balance",
-      success: false,
-      metadata: { merchant: entrada.merchant, amount: entrada.amount },
-      meta: metaSolicitud,
-    });
-    throw new ErrorHttp(400, "Saldo insuficiente");
-  }
-
+  const usuario = await prisma.user.findUniqueOrThrow({ where: { id: idUsuario }, select: { alertPurchase: true } });
   const transaccion = await prisma.$transaction(async (tx) => {
-    await tx.account.update({ where: { userId: idUsuario }, data: { availableBalance: { decrement: entrada.amount } } });
+    const cuenta = await bloquearCuenta(tx, idUsuario);
+    await debitarConLimite(tx, cuenta, new Prisma.Decimal(entrada.amount), "online", metaSolicitud);
     return registrarTransaccion(
       tx,
       idUsuario,

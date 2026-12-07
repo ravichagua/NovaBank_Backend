@@ -4,6 +4,7 @@ import { z } from "zod";
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().default(3000),
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(8).default(0),
   DATABASE_URL: z.string().min(1, "DATABASE_URL es obligatoria"),
   CORS_ORIGIN: z.string().default(""),
   JWT_ACCESS_SECRET: z.string().min(32, "JWT_ACCESS_SECRET debe tener al menos 32 caracteres"),
@@ -28,7 +29,7 @@ const envSchema = z.object({
 const parsed = envSchema.safeParse(process.env);
 
 if (!parsed.success) {
-  console.error("Configuración de entorno inválida:", parsed.error.flatten().fieldErrors);
+  console.error("Configuración de entorno inválida:", z.flattenError(parsed.error).fieldErrors);
   process.exit(1);
 }
 
