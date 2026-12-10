@@ -17,8 +17,10 @@ import type {
 import { solicitarOtpRestablecerContrasena, verificarOtpRestablecerContrasena, verificarOtpRegistro } from "../verificacion/otp.servicio";
 import { crearCuentaParaUsuario } from "../cuenta/cuenta.servicio";
 import { sembrarBeneficiariosPorDefecto } from "../destinatarios/destinatarios.servicio";
+import { sembrarRecibosPorDefecto } from "../recibos/recibos.servicio";
 import { compareFaces } from "../verificacion/rostro.servicio";
 import { subirReferenciaFacial } from "../../libreria/cloudinary";
+import { crearNotificacion } from "../notificaciones/notificaciones.servicio";
 import { registrarAuditoria } from "../auditoria/auditoria.servicio";
 import type { MetaSolicitud } from "../../libreria/metaSolicitud";
 
@@ -26,8 +28,8 @@ const MAX_INTENTOS_FALLIDOS = 5;
 const DURACION_BLOQUEO_MS = 15 * 60 * 1000;
 const RONDAS_SAL_CONTRASENA = 12;
 
-function aUsuarioPublico(usuario: { id: string; email: string; fullName: string; phone: string | null; dni: string | null }) {
-  return { id: usuario.id, email: usuario.email, fullName: usuario.fullName, phone: usuario.phone, dni: usuario.dni };
+function aUsuarioPublico(usuario: { id: string; email: string; fullName: string; phone: string | null; dni: string | null; role?: string }) {
+  return { id: usuario.id, email: usuario.email, fullName: usuario.fullName, phone: usuario.phone, dni: usuario.dni, ...(usuario.role ? { role: usuario.role } : {}) };
 }
 
 async function emitirParDeTokens(idUsuario: string, correo: string, metaSolicitud: MetaSolicitud) {
@@ -53,6 +55,13 @@ export async function registrar(entrada: EntradaRegistro, metaSolicitud: MetaSol
     throw new ErrorHttp(409, "Ya existe una cuenta con ese correo");
   }
 
+  if (entrada.phone && await prisma.user.findUnique({ where: { phone: entrada.phone } })) {
+    throw new ErrorHttp(409, "Ya existe una cuenta con ese celular");
+  }
+  if (entrada.dni && await prisma.user.findUnique({ where: { dni: entrada.dni } })) {
+    throw new ErrorHttp(409, "Ya existe una cuenta con ese DNI");
+  }
+
   await verificarOtpRegistro(entrada.email, entrada.otpCode);
 
   const hashContrasena = await bcrypt.hash(entrada.password, RONDAS_SAL_CONTRASENA);
@@ -73,6 +82,7 @@ export async function registrar(entrada: EntradaRegistro, metaSolicitud: MetaSol
     });
     await crearCuentaParaUsuario(tx, creado.id);
     await sembrarBeneficiariosPorDefecto(tx, creado.id);
+    await sembrarRecibosPorDefecto(tx, creado.id);
     return creado;
   });
 
@@ -113,7 +123,7 @@ async function verificarLoginPermitido(usuario: NonNullable<RegistroUsuario>, me
     });
   }
 
-  if (!usuario.isActive) {
+  if (!usuario.isActive || usuario.deletedAt) {
     await prisma.loginEvent.create({
       data: { userId: usuario.id, email: usuario.email, result: "ACCOUNT_INACTIVE", ip: metaSolicitud.ip, userAgent: metaSolicitud.userAgent },
     });
@@ -166,6 +176,15 @@ async function registrarLoginExitoso(usuario: NonNullable<RegistroUsuario>, meta
     data: { userId: usuario.id, email: usuario.email, result: "SUCCESS", ip: metaSolicitud.ip, userAgent: metaSolicitud.userAgent },
   });
   await registrarAuditoria({ userId: usuario.id, category: "SESION", action: "login_success", metadata: { method: metodo }, meta: metaSolicitud });
+  if (usuario.alertLogin) {
+    await crearNotificacion(prisma, usuario.id, {
+      title: "Nuevo inicio de sesión",
+      body: metaSolicitud.ip ? `Iniciaste sesión desde ${metaSolicitud.ip}.` : "Iniciaste sesión en NovaBank.",
+      icon: "login",
+      iconBg: "#EDF2F8",
+      iconFg: "#133A63",
+    });
+  }
 }
 
 export async function iniciarSesion(entrada: EntradaLogin, metaSolicitud: MetaSolicitud) {
@@ -262,6 +281,11 @@ export async function refrescarSesion(refreshToken: string, metaSolicitud: MetaS
       });
     }
     throw new ErrorHttp(401, "Sesión inválida, inicia sesión nuevamente");
+  }
+
+  if (!guardado.user.isActive || guardado.user.deletedAt) {
+    await prisma.refreshToken.updateMany({ where: { userId: guardado.userId, revokedAt: null }, data: { revokedAt: new Date() } });
+    throw new ErrorHttp(401, "La cuenta no está disponible, inicia sesión nuevamente");
   }
 
   const nuevoRefreshToken = generarTokenRefresco();

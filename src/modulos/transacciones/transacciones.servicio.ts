@@ -1,5 +1,6 @@
 import { Prisma, TransactionCategory, TransactionKind } from "@prisma/client";
 import { prisma } from "../../libreria/prisma";
+import { crearNotificacion, NotificationInput } from "../notificaciones/notificaciones.servicio";
 
 type Db = typeof prisma | Prisma.TransactionClient;
 
@@ -16,10 +17,10 @@ export type NuevaEntradaTransaccion = {
 
 export async function registrarTransaccion(
   db: Db,
-  _idUsuario: string,
+  idUsuario: string,
   idCuenta: string,
   entrada: NuevaEntradaTransaccion,
-  _notificacion?: { title: string; body: string; icon?: string; iconBg?: string; iconFg?: string } | null
+  notificacion?: NotificationInput | null
 ) {
   const transaccion = await db.transaction.create({
     data: {
@@ -34,6 +35,7 @@ export async function registrarTransaccion(
       iconFg: entrada.iconFg,
     },
   });
+  if (notificacion) await crearNotificacion(db, idUsuario, notificacion);
   return transaccion;
 }
 

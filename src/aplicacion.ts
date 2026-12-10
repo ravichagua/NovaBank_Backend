@@ -13,6 +13,12 @@ import { profileRouter } from "./modulos/perfil/perfil.rutas";
 import { payeesRouter } from "./modulos/destinatarios/destinatarios.rutas";
 import { transfersRouter } from "./modulos/transferencias/transferencias.rutas";
 import { qrRouter } from "./modulos/qr/qr.rutas";
+import { notificationsRouter } from "./modulos/notificaciones/notificaciones.rutas";
+import { securityRouter } from "./modulos/seguridad/seguridad.rutas";
+import { statementsRouter } from "./modulos/estadosCuenta/estadosCuenta.rutas";
+import { billsRouter } from "./modulos/recibos/recibos.rutas";
+import { auditRouter } from "./modulos/auditoria/auditoria.rutas";
+import { adminRouter } from "./modulos/administracion/administracion.rutas";
 
 export function crearApp() {
   const app = express();
@@ -31,10 +37,16 @@ export function crearApp() {
   app.use("/api/verification", verificationRouter);
   app.use("/api/account", accountRouter);
   app.use("/api/transactions", transactionsRouter);
+  app.use("/api/notifications", notificationsRouter);
   app.use("/api/profile", profileRouter);
+  app.use("/api/security", securityRouter);
+  app.use("/api/statements", statementsRouter);
+  app.use("/api/bills", billsRouter);
   app.use("/api/payees", payeesRouter);
   app.use("/api/transfers", transfersRouter);
   app.use("/api/qr", qrRouter);
+  app.use("/api/audit", auditRouter);
+  app.use("/api/admin", adminRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

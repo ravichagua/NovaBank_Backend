@@ -8,7 +8,8 @@ Pensado para desplegarse en Render y servir a la app móvil (`APP/`).
 ```bash
 cd API
 npm install
-npx prisma migrate dev --name init   # crea las tablas en la base de datos
+npx prisma migrate dev               # aplica las migraciones existentes
+npm run prisma:seed                  # carga el catálogo de proveedores de servicios
 npm run dev                          # http://localhost:3000
 ```
 
@@ -48,6 +49,16 @@ https://novabank-api.onrender.com
 | POST   | `/api/auth/refresh` | Rota el refresh token, emite nuevo access | No   |
 | POST   | `/api/auth/logout`  | Revoca el refresh token                   | No   |
 | GET    | `/api/auth/me`      | Datos del usuario autenticado             | Sí (Bearer access token) |
+| GET/POST/DELETE | `/api/notifications/*` | Lista, marca y elimina notificaciones | Sí |
+| GET/PUT/POST/DELETE | `/api/security/*` | Preferencias, límites y sesiones | Sí |
+| POST | `/api/statements/send` | Envía un estado de cuenta PDF al correo del titular | Sí |
+| GET/POST | `/api/bills/*` | Catálogo, afiliación, pago y suspensión de servicios | Sí |
+| POST | `/api/audit/events` | Recibe eventos de navegación en lotes | Sí |
+| GET/POST/PATCH/DELETE | `/api/admin/*` | Panel de usuarios, auditoría y casos de seguridad | Sí (rol ADMIN) |
+
+El rol administrativo se verifica contra la base de datos en cada solicitud;
+las cuentas nuevas se crean como `CLIENTE`. Para habilitar el panel, asigna
+`ADMIN` a una cuenta autorizada desde un proceso administrativo controlado.
 
 ## Seguridad implementada
 

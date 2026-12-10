@@ -54,6 +54,14 @@ export const profileLimiter = rateLimit({
   message: { error: "Demasiadas solicitudes, intenta de nuevo más tarde." },
 });
 
+export const adminLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  limit: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Demasiadas solicitudes, intenta de nuevo en unos minutos." },
+});
+
 // La telemetría de navegación/toques de botón que reporta el cliente es
 // frecuente por naturaleza (se envía en lotes cada pocos segundos mientras
 // la app está abierta) — un techo generoso que solo existe para detener a
