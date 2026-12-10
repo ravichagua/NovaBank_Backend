@@ -1,10 +1,12 @@
 generator client {
-  provider = "prisma-client-js"
+  provider = "prisma-client"
+  output = "../src/generado/prisma"
+  moduleFormat = "cjs"
+  importFileExtension = ""
 }
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 model User {
@@ -31,6 +33,10 @@ model User {
   loginEvents   LoginEvent[]
   faceReference FaceReference?
   account       Account?
+  payees        Payee[]
+  bills         Bill[]
+  notifications Notification[]
+  withdrawals   Withdrawal[]
   auditLogs     AuditLog[]
 
   createdAt DateTime @default(now()) @map("creado_en")
@@ -87,6 +93,7 @@ model LoginEvent {
 enum OtpPurpose {
   REGISTER
   PASSWORD_RESET
+  TRANSFER
   PROFILE_UPDATE
 
   @@map("proposito_otp")
@@ -171,6 +178,7 @@ model Account {
   geoIntl          Boolean  @default(false) @map("geo_internacional")
 
   transactions     Transaction[]
+  withdrawals      Withdrawal[]
 
   createdAt DateTime @default(now()) @map("creado_en")
   updatedAt DateTime @updatedAt @map("actualizado_en")
@@ -217,10 +225,33 @@ model Transaction {
   @@map("transacciones")
 }
 
+model Payee {
+  id            String   @id @default(uuid())
+  userId        String   @map("usuario_id")
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  name          String   @map("nombre")
+  bank          String   @map("banco")
+  accountNumber String   @map("numero_cuenta")
+  initials      String   @map("iniciales")
+  inactive      Boolean  @default(false) @map("inactivo")
+
+  createdAt     DateTime @default(now()) @map("creado_en")
+
+  @@index([userId])
+  @@map("beneficiarios")
+}
+
 enum AuditCategory {
   SESION
+  TRANSFERENCIA
   TARJETA
+  QR
   PERFIL
+  NAVEGACION
+  PAGO_SERVICIO
+  RETIRO
+  SEGURIDAD
 
   @@map("categoria_auditoria")
 }
@@ -252,4 +283,103 @@ model AuditLog {
   @@index([category, createdAt])
   @@index([action])
   @@map("auditoria")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String   @map("usuario_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String   @map("titulo")
+  body      String   @map("cuerpo")
+  icon      String   @map("icono")
+  iconBg    String   @map("icono_fondo")
+  iconFg    String   @map("icono_color")
+  unread    Boolean  @default(true) @map("no_leido")
+  createdAt DateTime @default(now()) @map("creado_en")
+
+  @@index([userId, createdAt])
+  @@map("notificaciones")
+}
+
+enum BillerCategory {
+  LUZ
+  AGUA
+  GAS
+  MOVIL
+  CABLE
+  BANCO
+  SEGURO
+  EDUCACION
+  MUNICIPALIDAD
+
+  @@map("categoria_proveedor")
+}
+
+model Biller {
+  id               String         @id @default(uuid())
+  key              String         @unique @map("clave")
+  name             String         @map("nombre")
+  category         BillerCategory @map("categoria")
+  icon             String         @map("icono")
+  iconBg           String         @map("icono_fondo")
+  iconFg           String         @map("icono_color")
+  fieldLabel       String         @map("etiqueta_campo")
+  fieldPlaceholder String         @map("placeholder_campo")
+  active           Boolean        @default(true) @map("activo")
+  createdAt        DateTime       @default(now()) @map("creado_en")
+  bills            Bill[]
+  demoSupplies     DemoSupply[]
+
+  @@map("proveedores_servicio")
+}
+
+model Bill {
+  id           String   @id @default(uuid())
+  userId       String   @map("usuario_id")
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  billerKey    String   @map("proveedor")
+  biller       Biller   @relation(fields: [billerKey], references: [key], onDelete: Restrict)
+  supplyNumber String   @map("numero_suministro")
+  name         String   @map("nombre")
+  meta         String
+  icon         String   @map("icono")
+  amount       Decimal  @db.Decimal(12, 2) @map("monto")
+  dueDate      DateTime @map("fecha_vencimiento")
+  consumption  String?  @map("consumo")
+  paid         Boolean  @default(false) @map("pagado")
+  paidAt       DateTime? @map("pagado_en")
+  suspended    Boolean  @default(false) @map("suspendido")
+  createdAt    DateTime @default(now()) @map("creado_en")
+
+  @@unique([userId, billerKey, supplyNumber])
+  @@index([userId, paid, dueDate])
+  @@map("servicios")
+}
+
+model DemoSupply {
+  billerKey    String   @map("proveedor")
+  biller       Biller   @relation(fields: [billerKey], references: [key], onDelete: Cascade)
+  supplyNumber String   @map("numero_suministro")
+  amount       Decimal  @db.Decimal(12, 2) @map("monto")
+  dueDate      DateTime @map("fecha_vencimiento")
+  consumption  String?  @map("consumo")
+
+  @@id([billerKey, supplyNumber])
+  @@map("suministros_demo")
+}
+
+model Withdrawal {
+  id          String    @id @default(uuid())
+  userId      String    @map("usuario_id")
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountId   String    @map("cuenta_id")
+  account     Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  code        String    @unique @map("codigo")
+  amount      Decimal   @db.Decimal(12, 2) @map("monto")
+  expiresAt   DateTime  @map("expira_en")
+  cancelledAt DateTime? @map("cancelado_en")
+  createdAt   DateTime  @default(now()) @map("creado_en")
+
+  @@index([userId])
+  @@map("retiros_sin_tarjeta")
 }

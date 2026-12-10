@@ -1,4 +1,4 @@
-import { AuditCategory, Prisma } from "@prisma/client";
+import { AuditCategory, Prisma } from "../../generado/prisma/client";
 import { prisma } from "../../libreria/prisma";
 import type { MetaSolicitud } from "../../libreria/metaSolicitud";
 

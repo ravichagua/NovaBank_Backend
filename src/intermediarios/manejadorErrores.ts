@@ -1,5 +1,5 @@
 import { NextFunction, Request, Response } from "express";
-import { ZodError } from "zod";
+import { z, ZodError } from "zod";
 import { env } from "../configuracion/entorno";
 
 export class ErrorHttp extends Error {
@@ -17,7 +17,7 @@ export function notFoundHandler(_peticion: Request, respuesta: Response): void {
 // de implementación a quien llame.
 export function errorHandler(error: unknown, _peticion: Request, respuesta: Response, _siguiente: NextFunction): void {
   if (error instanceof ZodError) {
-    respuesta.status(400).json({ error: "Datos inválidos", details: error.flatten() });
+    respuesta.status(400).json({ error: "Datos inválidos", details: z.flattenError(error) });
     return;
   }
 

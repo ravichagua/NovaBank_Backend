@@ -7,7 +7,7 @@ import { env } from "../configuracion/entorno";
 
 export function applySecurityMiddleware(app: Express): void {
   app.disable("x-powered-by");
-  app.set("trust proxy", 1);
+  app.set("trust proxy", env.TRUST_PROXY_HOPS);
 
   app.use(helmet());
   app.use(compression());

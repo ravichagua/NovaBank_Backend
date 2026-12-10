@@ -1,94 +1,47 @@
 # NovaBank API
 
-Backend de NovaBank: Express + TypeScript + Prisma, sobre PostgreSQL (Neon).
-Pensado para desplegarse en Render y servir a la app móvil (`APP/`).
+API de demostración para la aplicación móvil de NovaBank. Usa Express 4, TypeScript 5.9, Prisma 7.10 y PostgreSQL. La configuración fija las dependencias efectivas en `package-lock.json`. Prisma genera el cliente en `src/generado/prisma` durante la instalación y la compilación. La API se conecta con el adaptador PostgreSQL de Prisma. Requiere Node.js 24.11 o posterior. La CI usa Node.js 24 y PostgreSQL 16.
 
 ## Desarrollo local
 
+Crea una base PostgreSQL de desarrollo y una base separada para pruebas. Configura las variables de `.env` con los nombres y ejemplos de `.env.example`.
+
 ```bash
-cd API
-npm install
-npx prisma migrate dev --name init   # crea las tablas en la base de datos
-npm run dev                          # http://localhost:3000
+cp .env.example .env
+npm ci
+npm run prisma:migrate
+npm run prisma:seed
+npm run dev
 ```
 
-Copia `.env.example` a `.env` y completa los valores (ya existe un `.env` local
-con las credenciales de desarrollo — **no se sube a git**, está en `.gitignore`).
+`npm run prisma:seed` agrega proveedores ficticios para desarrollo, con suministro `10000001`. El catálogo de cable tiene un suministro al día. Los importes se debitan del saldo de demostración. El retiro sin tarjeta reserva saldo y lo libera al cancelar o vencer. Para cobrar a proveedores o liquidar retiros reales se necesita la integración con sus redes.
 
-## Pruebas automatizadas
+La API escucha en `http://localhost:3000`. `GET /health` indica que está activa y `GET /health/db` comprueba la conexión a PostgreSQL.
 
-La rama `tests` incluye pruebas unitarias con Jest y mocks. Para ejecutar el
-conjunto de pruebas y generar cobertura:
+## Flujos de Proyecto Scrum
+
+Todos estos endpoints requieren `Authorization: Bearer <accessToken>`.
+
+| Incidencias | Contrato |
+|---|---|
+| #7–#9 | `POST /api/profile/otp/request` emite el código. `POST /api/profile/email`, `/phone` y `/password` aceptan el nuevo dato y `otpCode`. Un cambio de contraseña requiere también `currentPassword` y revoca las sesiones de renovación. |
+| #10 | `GET /api/payees` lista los contactos. `POST /api/payees` crea. `PUT /api/payees/:id` edita. `DELETE /api/payees/:id` elimina. El cuerpo de alta o edición incluye `name`, `bank` y `accountNumber`. |
+| #16–#19 | `GET /api/bills/catalog?q=texto` busca proveedores activos. `POST /api/bills/affiliate` recibe `billerKey` y `supplyNumber` y devuelve el recibo afiliado. `GET /api/bills` lista los recibos. `POST /api/bills/:id/pay`, `/suspend` y `/resume` cobran, suspenden y reactivan. Un reintento de pago del mismo recibo devuelve su estado vigente. |
+| #20–#25 | `GET /api/security/limits` consulta los valores y `PUT` guarda `limitOnline`, `limitAtm`, `geoPeru` y `geoIntl`. Los topes en soles se evalúan en una ventana de 24 horas. Pagos QR, servicios y transferencias comparten el tope en línea. `POST /api/withdrawals` reserva saldo de cajero con el campo `amount`. El país se aproxima a partir de la IP verificada por el servidor. |
+| #26–#27 | `GET /api/transactions?period=7d\|30d\|90d\|all&limit=50&cursor=ID` devuelve `items` y `nextCursor`. Sin período ni cursor se conserva el listado anterior. `GET /api/transactions/spending?period=30d` devuelve monto y cantidad por categoría de débito, además del total. Los períodos usan el calendario de Lima. |
+| #28 | `POST /api/statements/send` recibe `month`, `year` y `password` de 12–64 caracteres ASCII sin espacios. Envía un PDF AES-256 al correo registrado y devuelve 204 cuando el proveedor acepta el envío. |
+
+El código de confirmación es de un solo uso. El despliegue necesita Brevo o Resend para entregar OTP y estados de cuenta. Configura las credenciales en el servidor. Para geocontrol tras un proxy configura `TRUST_PROXY_HOPS` con el número comprobado de saltos de confianza. El valor inicial es cero. En producción las operaciones protegidas requieren un país reconocido.
+
+## Verificación
 
 ```bash
-npm ci
 npm run typecheck
 npm run test:ci
 npm run build
+npm audit
 ```
 
-El workflow `API - pruebas` de GitHub Actions ejecuta estas comprobaciones,
-aplica las migraciones sobre un PostgreSQL temporal y después compila la API.
-El workflow `API - smoke test` comprueba `/health` y `/health/db` después del
-despliegue. Para habilitarlo, crea en el entorno `production` de GitHub Actions
-la variable `API_BASE_URL` con la URL pública de la API, por ejemplo:
+Para incluir la integración HTTP y la base real, apunta `DATABASE_URL` a la base temporal de pruebas, aplica `npm run prisma:migrate` y ejecuta `RUN_NOVABANK_DATABASE_TESTS=1 npm run test:ci`. Las pruebas crean y limpian cuentas aisladas y simulan la entrega externa de correo. El workflow `API - pruebas` ejecuta estas verificaciones automáticamente.
 
-```text
-https://novabank-api.onrender.com
-```
-
-## Endpoints implementados
-
-| Método | Ruta               | Descripción                              | Auth |
-|--------|--------------------|-------------------------------------------|------|
-| GET    | `/health`          | Liveness check                            | No   |
-| GET    | `/health/db`        | Verifica conexión a la base de datos      | No   |
-| POST   | `/api/auth/register`| Crea una cuenta                          | No   |
-| POST   | `/api/auth/login`   | Login, devuelve access + refresh token   | No   |
-| POST   | `/api/auth/refresh` | Rota el refresh token, emite nuevo access | No   |
-| POST   | `/api/auth/logout`  | Revoca el refresh token                   | No   |
-| GET    | `/api/auth/me`      | Datos del usuario autenticado             | Sí (Bearer access token) |
-
-## Seguridad implementada
-
-- Contraseñas con `bcrypt` (12 salt rounds), nunca en texto plano.
-- Access token JWT de vida corta (15 min) + refresh token opaco de larga
-  duración (30 días), almacenado solo como hash SHA-256 en la base de datos.
-- Rotación de refresh token en cada `/refresh`, con detección de reúso: si un
-  token ya revocado se reintenta, se revocan todas las sesiones del usuario.
-- Bloqueo de cuenta tras 5 intentos fallidos (15 minutos), registrado en
-  `login_events` para auditoría.
-- Rate limiting: límite general por IP y uno más estricto en `/api/auth/*`.
-- `helmet`, payload limitado a 100kb, CORS restringido por `CORS_ORIGIN`.
-- Mensajes de error genéricos en login para no revelar si un correo existe
-  (mitiga enumeración de usuarios).
-
-Fuera de alcance de este backend (requieren infraestructura, no código de
-aplicación): protección DDoS volumétrica, BGP/DNS hijacking, jamming de RF,
-SIM swapping. Eso se cubre con Render/Cloudflare y políticas del operador
-móvil, no aquí.
-
-## Desplegar en Render
-
-1. Sube esta carpeta (`API/`) como su propio repositorio Git (Render despliega
-   desde un repo).
-2. En Render: **New > Web Service**, conecta el repo.
-3. Render puede leer `render.yaml` automáticamente (Blueprint), o configura a
-   mano:
-   - **Build command**: `npm install --include=dev && npm run build && npx prisma migrate deploy`
-     (el `--include=dev` es necesario porque `NODE_ENV=production` hace que
-     `npm install` omita las devDependencies, donde viven `typescript`,
-     `prisma` y los `@types/*` que el build necesita)
-   - **Start command**: `npm start`
-   - **Variables de entorno**: `DATABASE_URL` (tu connection string de Neon),
-     `CORS_ORIGIN`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` (puedes dejar que
-     Render los genere), `JWT_ACCESS_TTL`, `JWT_REFRESH_TTL`.
-4. Una vez desplegado, la app móvil debe apuntar `EXPO_PUBLIC_API_URL` a la URL
-   pública que te da Render (algo como `https://novabank-api.onrender.com`).
-
-**Importante**: la contraseña de la base de datos de Neon usada durante esta
-sesión se compartió en texto plano en el chat. Se recomienda rotarla desde el
-panel de Neon una vez termines de configurar todo, y usar siempre variables de
-entorno (nunca commitear `.env`).
-
-> Texto de prueba
+Para ejecutar la versión compilada localmente usa `npm start`. El repositorio incluye un Blueprint `render.yaml` con el proceso de compilación y migración para Render. Los controles del workflow de despliegue usan `API_BASE_URL` para consultar los endpoints de salud.
