@@ -1,35 +1,16 @@
-import sharp from "sharp";
 import { env } from "../../configuracion/entorno";
 import { ErrorHttp } from "../../intermediarios/manejadorErrores";
+import { normalizarImagenFacial } from "../../libreria/imagenFacial";
 
 export type FaceCompareResult = { matched: boolean; confidence: number; threshold: number };
 
 type EntradaImagen = { base64: string } | { url: string };
 
-function quitarPrefijoDataUri(base64: string) {
-  const indiceComa = base64.indexOf(",");
-  return base64.startsWith("data:") && indiceComa !== -1 ? base64.slice(indiceComa + 1) : base64;
-}
-
-// La foto del DNI se captura en alta resolución para que el OCR lea bien el
-// texto, así que su base64 puede superar el límite de tamaño de Face++
-// (2 MB). Aquí se reduce solo la copia que se envía a comparar, sin tocar
-// la foto original que ya se usó para leer los datos del documento.
-async function comprimirParaFacepp(base64: string): Promise<string> {
-  const buffer = Buffer.from(quitarPrefijoDataUri(base64), "base64");
-  const comprimido = await sharp(buffer)
-    .rotate()
-    .resize({ width: 1024, height: 1024, fit: "inside", withoutEnlargement: true })
-    .jpeg({ quality: 80 })
-    .toBuffer();
-  return comprimido.toString("base64");
-}
-
 async function establecerCampoImagen(form: URLSearchParams, indice: 1 | 2, imagen: EntradaImagen) {
   if ("url" in imagen) {
     form.set(`image_url${indice}`, imagen.url);
   } else {
-    form.set(`image_base64_${indice}`, await comprimirParaFacepp(imagen.base64));
+    form.set(`image_base64_${indice}`, await normalizarImagenFacial(imagen.base64));
   }
 }
 
@@ -48,6 +29,7 @@ async function llamarComparacion(imagen1: EntradaImagen, imagen2: EntradaImagen)
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: form.toString(),
+    signal: AbortSignal.timeout(15_000),
   });
 
   const datos = (await respuesta.json().catch(() => ({}))) as Record<string, unknown>;

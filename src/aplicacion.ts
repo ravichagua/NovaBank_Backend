@@ -19,14 +19,15 @@ import { securityRouter } from "./modulos/seguridad/seguridad.rutas";
 import { statementsRouter } from "./modulos/estados-cuenta/estados-cuenta.rutas";
 import { notificationsRouter } from "./modulos/notificaciones/notificaciones.rutas";
 import { withdrawalsRouter } from "./modulos/retiros/retiros.rutas";
+import { auditRouter } from "./modulos/auditoria/auditoria.rutas";
 
 export function crearApp() {
   const app = express();
 
   applySecurityMiddleware(app);
-  // 8mb cubre un par selfie + foto de DNI en base64 para la verificación facial
-  app.use(express.json({ limit: "8mb" }));
   app.use(generalLimiter);
+  // 8mb cubre un par selfie + foto de DNI en base64 para la verificación facial
+  app.use(express.json({ limit: "8mb", inflate: false }));
 
   // Público y de solo lectura (logo y afines para incrustar en correos)
   app.use("/assets", express.static(path.join(__dirname, "assets")));
@@ -47,6 +48,7 @@ export function crearApp() {
   app.use("/api/statements", statementsRouter);
   app.use("/api/notifications", notificationsRouter);
   app.use("/api/withdrawals", withdrawalsRouter);
+  app.use("/api/audit", auditRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);
