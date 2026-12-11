@@ -1,4 +1,12 @@
 import rateLimit from "express-rate-limit";
+import { env } from "../configuracion/entorno";
+
+const rutasDeRendimiento = new Set([
+  "/health",
+  "/health/db",
+  "/api/account",
+  "/api/transactions",
+]);
 
 // Techo general para todo el tráfico de la API — amortigua abuso/DoS por
 // script en la capa de aplicación (un DDoS volumétrico igual necesita
@@ -6,6 +14,10 @@ import rateLimit from "express-rate-limit";
 export const generalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 300,
+  skip: (peticion) =>
+    env.PERFORMANCE_TEST_MODE === "true" &&
+    peticion.method === "GET" &&
+    rutasDeRendimiento.has(peticion.path),
   standardHeaders: true,
   legacyHeaders: false,
 });
