@@ -1,0 +1,113 @@
+name: Simulacro de restauración de NovaBank
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Registrar el incidente y localizar el último respaldo exitoso
+        id: respaldo
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          {
+            printf 'INCIDENTE_UTC=%s\n' "$(date -u +%FT%T.%3NZ)"
+            printf 'INCIDENTE_MS=%s\n' "$(date +%s%3N)"
+          } >> "$GITHUB_ENV"
+
+          ejecucion=$(gh api \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/neon-backup.yml/runs?status=success&per_page=1" \
+            --jq '.workflow_runs[0] | select(. != null) | [.id, .run_attempt] | @tsv')
+          if [[ -z "$ejecucion" ]]; then
+            echo "::error::No hay ejecuciones exitosas de Respaldo de Neon."
+            exit 1
+          fi
+          read -r run_id intento <<< "$ejecucion"
+          artefacto="novabank-respaldo-$run_id-$intento"
+          {
+            printf 'run_id=%s\n' "$run_id"
+            printf 'artefacto=%s\n' "$artefacto"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Descargar el último respaldo
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.respaldo.outputs.run_id }}
+          name: ${{ steps.respaldo.outputs.artefacto }}
+          path: respaldo
+
+      - name: Restaurar y verificar el contenido
+        shell: bash
+        env:
+          BACKUP_ARTIFACT: ${{ steps.respaldo.outputs.artefacto }}
+        run: |
+          set -euo pipefail
+          (cd respaldo && sha256sum --check SHA256SUMS)
+
+          contenedor=$(docker run --detach --network none \
+            --env POSTGRES_HOST_AUTH_METHOD=trust \
+            --env POSTGRES_DB=novabank_restaurada postgres:18)
+          trap 'docker rm -f -v "$contenedor" >/dev/null' EXIT
+          for intento in {1..60}; do
+            if docker exec "$contenedor" pg_isready -h localhost -U postgres -d novabank_restaurada >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec "$contenedor" pg_isready -h localhost -U postgres -d novabank_restaurada
+
+          inicio_restore=$(date +%s%3N)
+          docker exec -i "$contenedor" pg_restore --username=postgres \
+            --dbname=novabank_restaurada --exit-on-error --no-owner --no-privileges \
+            < respaldo/novabank.dump
+          fin_restore=$(date +%s%3N)
+
+          conteos=$(docker exec -i "$contenedor" psql -XAt -F ' ' -v ON_ERROR_STOP=1 \
+            -U postgres -d novabank_restaurada <<'SQL'
+          SELECT
+            (SELECT COUNT(*) FROM public.usuarios),
+            (SELECT COUNT(*) FROM public.cuentas),
+            (SELECT COUNT(*) FROM public.transacciones),
+            (SELECT COUNT(*) FROM public.cuentas c
+             LEFT JOIN public.usuarios u ON u.id = c.usuario_id WHERE u.id IS NULL),
+            (SELECT COUNT(*) FROM public.transacciones t
+             LEFT JOIN public.cuentas c ON c.id = t.cuenta_id WHERE c.id IS NULL);
+          SQL
+          )
+          read -r usuarios cuentas movimientos cuentas_sin_usuario movimientos_sin_cuenta <<< "$conteos"
+          restore_ms=$((fin_restore - inicio_restore))
+          integridad="Aprobada"
+          if [[ "$cuentas_sin_usuario" != 0 || "$movimientos_sin_cuenta" != 0 ]]; then
+            integridad="Fallida"
+          fi
+          fin_utc=$(date -u +%FT%T.%3NZ)
+          fin_ms=$(date +%s%3N)
+          total_ms=$((fin_ms - INCIDENTE_MS))
+          formato_s() { printf '%d.%03d' "$(($1 / 1000))" "$(($1 % 1000))"; }
+
+          {
+            echo '## Evidencia de restauración'
+            echo
+            printf -- '- Respaldo: `%s`\n' "$BACKUP_ARTIFACT"
+            printf -- '- Inicio del incidente simulado (UTC): %s\n' "$INCIDENTE_UTC"
+            printf -- '- Fin de las verificaciones (UTC): %s\n' "$fin_utc"
+            printf -- '- Tiempo técnico de pg_restore: %s s\n' "$(formato_s "$restore_ms")"
+            printf -- '- Tiempo total hasta verificar: %s s\n' "$(formato_s "$total_ms")"
+            printf -- '- Usuarios, cuentas y movimientos recuperados: %s, %s y %s\n' "$usuarios" "$cuentas" "$movimientos"
+            printf -- '- Cuentas sin usuario: %s. Movimientos sin cuenta: %s\n' "$cuentas_sin_usuario" "$movimientos_sin_cuenta"
+            printf -- '- Integridad referencial de las tablas verificadas: %s\n' "$integridad"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$integridad" != Aprobada ]]; then
+            echo "::error::La base restaurada tiene cuentas o movimientos sin su registro asociado."
+            exit 1
+          fi
