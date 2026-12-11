@@ -21,11 +21,16 @@ Usa un servicio de pruebas de Render con esta rama, una base de datos de prueba 
 
 ### Sin token
 
-Configura en el servicio de pruebas `PERFORMANCE_TEST_USER_ID` con el UUID de una cuenta ficticia y `PERFORMANCE_TEST_CLIENT_IP` con la IP pública desde la que ejecutarás k6, tal como la recibe Express. Esta cuenta debe contener exclusivamente datos ficticios, incluidos los datos de tarjeta que devuelve la consulta de saldo. El modo permite a esa IP consultar solo el saldo y los movimientos de ese usuario sin encabezado de autorización.
+Configura en el servicio de pruebas `PERFORMANCE_TEST_USER_ID` con el UUID de una cuenta ficticia y `PERFORMANCE_TEST_KEY` con una clave aleatoria de al menos 32 caracteres. Puedes generarla con `openssl rand -hex 32`. La cuenta debe contener exclusivamente datos ficticios, incluidos los datos de tarjeta que devuelve la consulta de saldo. El script envía la clave en el encabezado `X-Performance-Test-Key` para consultar saldo y movimientos sin JWT.
 
 ```bash
 export BASE_URL='https://TU-SERVICIO-DE-PRUEBAS.onrender.com'
+printf 'Clave del servicio de pruebas: '
+IFS= read -rs PERFORMANCE_TEST_KEY
+printf '\n'
+export PERFORMANCE_TEST_KEY
 K6_SIN_TOKEN=true k6 run --config pruebas/rendimiento/sla.json --summary-export resultado-sla.json pruebas/rendimiento/backend.js
+unset PERFORMANCE_TEST_KEY
 ```
 
 Identifica las corridas sin token en el informe. Sus resultados corresponden a la consulta de datos y excluyen la validación del JWT.

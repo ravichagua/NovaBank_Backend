@@ -1,4 +1,5 @@
 import { NextFunction, Request, Response } from "express";
+import { timingSafeEqual } from "node:crypto";
 import { verifyAccessToken } from "../libreria/jwt";
 import { env } from "../configuracion/entorno";
 
@@ -12,18 +13,23 @@ export function autenticarLecturaDeRendimiento(
   siguiente: NextFunction,
 ): void {
   const usuario = env.PERFORMANCE_TEST_USER_ID;
-  const ip = env.PERFORMANCE_TEST_CLIENT_IP;
+  const claveConfigurada = env.PERFORMANCE_TEST_KEY;
+  const claveRecibida = peticion.get("X-Performance-Test-Key");
   if (
     env.PERFORMANCE_TEST_MODE === "true" &&
     usuario &&
-    ip &&
-    peticion.ip === ip &&
+    claveConfigurada &&
+    claveRecibida &&
     peticion.method === "GET" &&
     peticion.headers.authorization === undefined
   ) {
-    peticion.user = { id: usuario, email: "rendimiento@example.invalid" };
-    siguiente();
-    return;
+    const esperada = Buffer.from(claveConfigurada);
+    const recibida = Buffer.from(claveRecibida);
+    if (esperada.length === recibida.length && timingSafeEqual(esperada, recibida)) {
+      peticion.user = { id: usuario, email: "rendimiento@example.invalid" };
+      siguiente();
+      return;
+    }
   }
 
   requerirAutenticacion(peticion, respuesta, siguiente);

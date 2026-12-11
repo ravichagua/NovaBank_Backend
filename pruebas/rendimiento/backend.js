@@ -15,8 +15,11 @@ function leerJson(respuesta) {
 }
 
 function consultar(ruta, token) {
+  const headers = token
+    ? { Authorization: `Bearer ${token}` }
+    : { 'X-Performance-Test-Key': __ENV.PERFORMANCE_TEST_KEY };
   return http.get(`${baseUrl}${ruta}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    headers,
     timeout: '5s',
     redirects: 0,
     responseCallback: solo200,
@@ -39,6 +42,9 @@ export function setup() {
   if (!baseUrl) throw new Error('Configura BASE_URL con la URL del backend de pruebas.');
 
   const sinToken = __ENV.K6_SIN_TOKEN === 'true';
+  if (sinToken && !__ENV.PERFORMANCE_TEST_KEY) {
+    throw new Error('Configura PERFORMANCE_TEST_KEY con la clave del servicio de pruebas.');
+  }
   let token = sinToken ? null : __ENV.ACCESS_TOKEN;
   if (!sinToken && !token) {
     if (!__ENV.TEST_EMAIL || !__ENV.TEST_PASSWORD) {
