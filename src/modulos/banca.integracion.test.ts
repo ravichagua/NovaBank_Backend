@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import request from "supertest";
 import { crearApp } from "../aplicacion";
 import { cifrar } from "../libreria/criptografia";
+import { verificarContrasena } from "../libreria/contrasenas";
 import { firmarTokenAcceso } from "../libreria/jwt";
 import { prisma } from "../libreria/prisma";
 import { enviarCorreo } from "./verificacion/correo";
@@ -65,6 +66,26 @@ integracion("flujos bancarios por HTTP y PostgreSQL", () => {
     await prisma.user.deleteMany({ where: { email: { in: emails } } });
     await prisma.biller.deleteMany({ where: { key: proveedor } });
     await prisma.$disconnect();
+  });
+
+  it("acepta contraseñas bcrypt existentes y las migra a Argon2id al iniciar sesión", async () => {
+    const entrada = { email: emailB, password: clave };
+    await request(app).post("/api/auth/login").send({ ...entrada, password: "Incorrecta1!" }).expect(401);
+    await request(app).post("/api/auth/login").send(entrada).expect(200);
+    const { passwordHash } = await prisma.user.findUniqueOrThrow({ where: { id: b.id } });
+    expect(passwordHash).toMatch(/^\$argon2id\$/);
+    await request(app).post("/api/auth/login").send(entrada).expect(200);
+  });
+
+  it("registra navegación únicamente para la cuenta autenticada y limita los campos", async () => {
+    const ruta = "/api/audit/events";
+    const evento = { action: "screen_view", screen: "Home" };
+    await request(app).post(ruta).send({ events: [evento] }).expect(401);
+    await request(app).post(ruta).set("Authorization", a.auth).send({ events: [{ ...evento, userId: b.id }] }).expect(400);
+    await request(app).post(ruta).set("Authorization", a.auth).send({ events: [{ ...evento, action: "login_success" }] }).expect(400);
+    await request(app).post(ruta).set("Authorization", a.auth).send({ events: [evento] }).expect(204);
+    expect(await prisma.auditLog.count({ where: { userId: a.id, category: "NAVEGACION", screen: "Home" } })).toBe(1);
+    expect(await prisma.auditLog.count({ where: { userId: b.id, category: "NAVEGACION" } })).toBe(0);
   });
 
   it("administra contactos y aísla los registros entre clientes", async () => {
@@ -186,7 +207,8 @@ integracion("flujos bancarios por HTTP y PostgreSQL", () => {
       currentPassword: clave, newPassword: nuevaClave, otpCode: codigoClave,
     }).expect(204);
     const nueva = await prisma.user.findUniqueOrThrow({ where: { id: a.id } });
-    expect(await bcrypt.compare(nuevaClave, nueva.passwordHash)).toBe(true);
+    expect(nueva.passwordHash).toMatch(/^\$argon2id\$/);
+    expect(await verificarContrasena(nuevaClave, nueva.passwordHash)).toBe(true);
     expect((await prisma.refreshToken.findUniqueOrThrow({ where: { tokenHash: sufijo } })).revokedAt).toBeInstanceOf(Date);
   });
   it("emite el OTP de transferencia al correo actual y conserva el comprobante de un único débito", async () => {

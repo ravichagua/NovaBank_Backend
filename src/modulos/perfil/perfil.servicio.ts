@@ -1,4 +1,4 @@
-import bcrypt from "bcryptjs";
+import { hashearContrasena, verificarContrasena } from "../../libreria/contrasenas";
 import { Prisma } from "../../generado/prisma/client";
 import { prisma } from "../../libreria/prisma";
 import { ErrorHttp } from "../../intermediarios/manejadorErrores";
@@ -6,8 +6,6 @@ import { solicitarOtpPerfil as enviarOtpPerfil, verificarOtpPerfil } from "../ve
 import type { EntradaActualizarCorreo, EntradaActualizarContrasena, EntradaActualizarTelefono } from "./perfil.validadores";
 import { registrarAuditoria } from "../auditoria/auditoria.servicio";
 import type { MetaSolicitud } from "../../libreria/metaSolicitud";
-
-const RONDAS_SAL_CONTRASENA = 12;
 
 function aUsuarioPublico(usuario: { id: string; email: string; fullName: string; phone: string | null; dni: string | null }) {
   return { id: usuario.id, email: usuario.email, fullName: usuario.fullName, phone: usuario.phone, dni: usuario.dni };
@@ -84,7 +82,7 @@ async function actualizarContacto(id: string, data: { email: string } | { phone:
 export async function actualizarContrasena(idUsuario: string, entrada: EntradaActualizarContrasena, metaSolicitud?: MetaSolicitud): Promise<void> {
   const usuario = await prisma.user.findUniqueOrThrow({ where: { id: idUsuario } });
 
-  const coincide = await bcrypt.compare(entrada.currentPassword, usuario.passwordHash);
+  const coincide = await verificarContrasena(entrada.currentPassword, usuario.passwordHash);
   if (!coincide) {
     await registrarAuditoria({ userId: idUsuario, category: "PERFIL", action: "password_update_failed_wrong_current", success: false, meta: metaSolicitud });
     throw new ErrorHttp(401, "Tu contraseña actual no es correcta");
@@ -92,7 +90,7 @@ export async function actualizarContrasena(idUsuario: string, entrada: EntradaAc
 
   await verificarOtpPerfil(usuario.email, entrada.otpCode);
 
-  const hashContrasena = await bcrypt.hash(entrada.newPassword, RONDAS_SAL_CONTRASENA);
+  const hashContrasena = await hashearContrasena(entrada.newPassword);
   await prisma.$transaction(async (tx) => {
     const cambio = await tx.user.updateMany({
       where: { id: idUsuario, passwordHash: usuario.passwordHash },

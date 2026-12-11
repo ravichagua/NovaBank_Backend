@@ -26,6 +26,17 @@ export function errorHandler(error: unknown, _peticion: Request, respuesta: Resp
     return;
   }
 
+  if (error instanceof Error && "type" in error) {
+    if (error.type === "entity.too.large") {
+      respuesta.status(413).json({ error: "El cuerpo de la solicitud excede el límite permitido" });
+      return;
+    }
+    if (error.type === "encoding.unsupported" || error.type === "charset.unsupported") {
+      respuesta.status(415).json({ error: "Codificación de la solicitud no compatible" });
+      return;
+    }
+  }
+
   // express.json() lanza un SyntaxError (body-parser le pone status 400)
   // cuando el cuerpo de la solicitud no es JSON válido — es una solicitud
   // del cliente mal formada, no una falla del servidor, así que esto no

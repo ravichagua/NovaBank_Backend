@@ -1,4 +1,4 @@
-import bcrypt from "bcryptjs";
+import { esHashBcrypt, hashearContrasena, verificarContrasena } from "../../libreria/contrasenas";
 import { prisma } from "../../libreria/prisma";
 import { ErrorHttp } from "../../intermediarios/manejadorErrores";
 import {
@@ -18,13 +18,12 @@ import { solicitarOtpRestablecerContrasena, verificarOtpRestablecerContrasena, v
 import { crearCuentaParaUsuario } from "../cuenta/cuenta.servicio";
 import { sembrarBeneficiariosPorDefecto } from "../destinatarios/destinatarios.servicio";
 import { compareFaces } from "../verificacion/rostro.servicio";
-import { subirReferenciaFacial } from "../../libreria/cloudinary";
+import { subirReferenciaFacial, urlTemporalReferenciaFacial } from "../../libreria/cloudinary";
 import { registrarAuditoria } from "../auditoria/auditoria.servicio";
 import type { MetaSolicitud } from "../../libreria/metaSolicitud";
 
 const MAX_INTENTOS_FALLIDOS = 5;
 const DURACION_BLOQUEO_MS = 15 * 60 * 1000;
-const RONDAS_SAL_CONTRASENA = 12;
 
 function aUsuarioPublico(usuario: { id: string; email: string; fullName: string; phone: string | null; dni: string | null }) {
   return { id: usuario.id, email: usuario.email, fullName: usuario.fullName, phone: usuario.phone, dni: usuario.dni };
@@ -55,7 +54,7 @@ export async function registrar(entrada: EntradaRegistro, metaSolicitud: MetaSol
 
   await verificarOtpRegistro(entrada.email, entrada.otpCode);
 
-  const hashContrasena = await bcrypt.hash(entrada.password, RONDAS_SAL_CONTRASENA);
+  const hashContrasena = await hashearContrasena(entrada.password);
 
   // La cuenta (saldo/tarjeta/historial de transacciones) es esencial para
   // que la app funcione, así que se crea de forma atómica junto con el
@@ -87,7 +86,7 @@ export async function registrar(entrada: EntradaRegistro, metaSolicitud: MetaSol
       ]);
       await prisma.faceReference.create({ data: { userId: usuario.id, dniPhotoUrl: urlFotoDni, selfiePhotoUrl: urlFotoSelfie } });
     } catch (error) {
-      console.error("No se pudo guardar la referencia facial de", usuario.id, error);
+      console.error("No se pudo guardar la referencia facial", error instanceof Error ? error.name : "");
     }
   }
 
@@ -189,9 +188,16 @@ export async function iniciarSesion(entrada: EntradaLogin, metaSolicitud: MetaSo
 
   await verificarLoginPermitido(usuario, metaSolicitud);
 
-  const coincideContrasena = await bcrypt.compare(entrada.password, usuario.passwordHash);
+  const coincideContrasena = await verificarContrasena(entrada.password, usuario.passwordHash);
   if (!coincideContrasena) {
     await registrarIntentoFallido(usuario, metaSolicitud, errorCredencialesInvalidas);
+  }
+
+  if (esHashBcrypt(usuario.passwordHash) && Buffer.byteLength(entrada.password) <= 72) {
+    await prisma.user.updateMany({
+      where: { id: usuario.id, passwordHash: usuario.passwordHash },
+      data: { passwordHash: await hashearContrasena(entrada.password) },
+    });
   }
 
   await registrarLoginExitoso(usuario, metaSolicitud, "password");
@@ -233,8 +239,8 @@ export async function iniciarSesionConRostro(entrada: EntradaLoginFacial, metaSo
   // ejecutan en secuencia: el plan gratuito de Face++ rechaza solicitudes
   // concurrentes de la misma clave de API (CONCURRENCY_LIMIT_EXCEEDED)
   // cuando ambas llamadas se disparan en paralelo.
-  const contraDni = await compareFaces({ base64: entrada.selfie }, { url: usuario.faceReference.dniPhotoUrl });
-  const contraSelfie = await compareFaces({ base64: entrada.selfie }, { url: usuario.faceReference.selfiePhotoUrl });
+  const contraDni = await compareFaces({ base64: entrada.selfie }, { url: urlTemporalReferenciaFacial(usuario.faceReference.dniPhotoUrl) });
+  const contraSelfie = await compareFaces({ base64: entrada.selfie }, { url: urlTemporalReferenciaFacial(usuario.faceReference.selfiePhotoUrl) });
   const mejorResultado = contraDni.confidence >= contraSelfie.confidence ? contraDni : contraSelfie;
 
   if (!mejorResultado.matched) {
@@ -312,7 +318,7 @@ export async function confirmarRestablecerContrasena(entrada: EntradaConfirmarRe
     throw new ErrorHttp(400, "No se pudo restablecer la contraseña, solicita un nuevo código");
   }
 
-  const hashContrasena = await bcrypt.hash(entrada.newPassword, RONDAS_SAL_CONTRASENA);
+  const hashContrasena = await hashearContrasena(entrada.newPassword);
 
   await prisma.$transaction([
     prisma.user.update({
