@@ -25,7 +25,6 @@ const envSchema = z.object({
   PUBLIC_BASE_URL: z.string().optional(),
   PERFORMANCE_TEST_MODE: z.enum(["true", "false"]).default("false"),
   PERFORMANCE_TEST_USER_ID: z.string().uuid().optional(),
-  PERFORMANCE_TEST_KEY: z.string().min(32).optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

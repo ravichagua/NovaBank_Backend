@@ -86,6 +86,15 @@ export async function crearCuentaParaUsuario(db: Db, idUsuario: string) {
   throw new ErrorHttp(500, "No se pudo crear la cuenta, intenta de nuevo");
 }
 
+export async function obtenerSaldoDeRendimiento(idUsuario: string) {
+  const cuenta = await prisma.account.findUnique({
+    where: { userId: idUsuario },
+    select: { availableBalance: true },
+  });
+  if (!cuenta) throw new ErrorHttp(404, "Cuenta no encontrada");
+  return { availableBalance: Number(cuenta.availableBalance) };
+}
+
 export async function obtenerResumenCuenta(idUsuario: string) {
   const cuenta = await prisma.account.findUnique({ where: { userId: idUsuario } });
   if (!cuenta) throw new ErrorHttp(404, "Cuenta no encontrada");
