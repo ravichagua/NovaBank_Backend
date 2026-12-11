@@ -1,0 +1,9 @@
+CREATE TYPE "rol_usuario" AS ENUM ('CLIENTE', 'ADMIN');
+
+ALTER TABLE "usuarios"
+ADD COLUMN "eliminado_en" TIMESTAMP(3),
+ADD COLUMN "rol" "rol_usuario" NOT NULL DEFAULT 'CLIENTE';
+
+ALTER TYPE "categoria_auditoria" ADD VALUE IF NOT EXISTS 'NAVEGACION';
+ALTER TYPE "categoria_auditoria" ADD VALUE IF NOT EXISTS 'PAGO_SERVICIO';
+ALTER TYPE "categoria_auditoria" ADD VALUE IF NOT EXISTS 'SEGURIDAD';

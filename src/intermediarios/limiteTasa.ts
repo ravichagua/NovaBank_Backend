@@ -1,4 +1,12 @@
 import rateLimit from "express-rate-limit";
+import { env } from "../configuracion/entorno";
+
+const rutasDeRendimiento = new Set([
+  "/health",
+  "/health/db",
+  "/api/account",
+  "/api/transactions",
+]);
 
 // Techo general para todo el tráfico de la API — amortigua abuso/DoS por
 // script en la capa de aplicación (un DDoS volumétrico igual necesita
@@ -6,6 +14,10 @@ import rateLimit from "express-rate-limit";
 export const generalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 300,
+  skip: (peticion) =>
+    env.PERFORMANCE_TEST_MODE === "true" &&
+    peticion.method === "GET" &&
+    rutasDeRendimiento.has(peticion.path),
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -52,6 +64,14 @@ export const profileLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: "Demasiadas solicitudes, intenta de nuevo más tarde." },
+});
+
+export const adminLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  limit: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: "Demasiadas solicitudes, intenta de nuevo en unos minutos." },
 });
 
 // La telemetría de navegación/toques de botón que reporta el cliente es

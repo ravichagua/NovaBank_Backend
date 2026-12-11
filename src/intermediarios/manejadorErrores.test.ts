@@ -27,7 +27,7 @@ describe("manejadores de errores HTTP", () => {
     expect(response.status).toHaveBeenCalledWith(400);
     expect(response.json).toHaveBeenCalledWith({
       error: "Datos inválidos",
-      details: z.flattenError(error),
+      details: error.flatten(),
     });
   });
 

@@ -6,7 +6,7 @@
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "prisma generate && tsc -p tsconfig.build.json && node -e \"require('fs').cpSync('src/assets','dist/assets',{recursive:true})\"",
+    "build": "tsc -p tsconfig.build.json && node -e \"require('fs').cpSync('src/assets','dist/assets',{recursive:true})\" && prisma generate",
     "start": "node dist/index.js",
     "postinstall": "prisma generate",
     "prisma:migrate": "prisma migrate deploy",
@@ -19,10 +19,11 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "coverage": "jest --coverage"
   },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
   "dependencies": {
-    "@node-rs/argon2": "2.2.2",
-    "@prisma/adapter-pg": "7.10.1",
-    "@prisma/client": "7.10.1",
+    "@prisma/client": "^6.1.0",
     "@types/node": "^22.10.5",
     "approve": "^0.0.12",
     "bcryptjs": "^2.4.3",
@@ -30,7 +31,7 @@
     "compression": "^1.7.5",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
-    "express": "^4.22.3",
+    "express": "^4.21.2",
     "express-rate-limit": "^7.5.0",
     "geoip-lite": "^2.0.3",
     "helmet": "^8.0.0",
@@ -38,8 +39,8 @@
     "morgan": "^1.10.0",
     "pdfkit": "^0.20.2",
     "scripts": "^0.1.0",
-    "sharp": "^0.35.6",
-    "zod": "^4.6.7"
+    "sharp": "^0.35.4",
+    "zod": "^3.24.1"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
@@ -53,19 +54,20 @@
     "@types/pdfkit": "^0.17.6",
     "@types/supertest": "^7.2.1",
     "jest": "^30.5.2",
-    "prisma": "7.10.1",
+    "prisma": "^6.1.0",
     "supertest": "^7.3.1",
     "ts-jest": "^29.2.5",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   },
   "engines": {
-    "node": ">=24.11"
+    "node": ">=20"
   },
   "allowScripts": {
-    "@prisma/engines@7.10.1": true,
+    "@prisma/client@6.19.3": true,
+    "@prisma/engines@6.19.3": true,
     "esbuild@0.28.2": true,
-    "prisma@7.10.1": true
+    "prisma@6.19.3": true
   },
   "jest": {
     "preset": "ts-jest",
@@ -79,8 +81,7 @@
       "!src/index.ts",
       "!src/**/*.d.ts",
       "!src/assets/**",
-      "!src/scripts/**",
-      "!src/generado/**"
+      "!src/scripts/**"
     ],
     "coverageDirectory": "coverage",
     "coverageReporters": [
@@ -88,19 +89,5 @@
       "lcov",
       "html"
     ]
-  },
-  "overrides": {
-    "@prisma/config": {
-      "effect": "3.22.6"
-    },
-    "cross-spawn": "^7.1.1",
-    "ip-address": "^10.7.7",
-    "proxy-addr": "^2.0.8",
-    "qs": "^6.17.1",
-    "body-parser": "~1.20.9",
-    "glob@>=9 <15": "^14.0.8",
-    "test-exclude@>=7": {
-      "minimatch": "^11.0.10"
-    }
   }
 }

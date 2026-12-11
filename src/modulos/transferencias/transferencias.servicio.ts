@@ -1,5 +1,3 @@
-import { Prisma } from "../../generado/prisma/client";
-import { bloquearCuenta, debitarConLimite } from "../seguridad/operaciones.servicio";
 import { prisma } from "../../libreria/prisma";
 import { ErrorHttp } from "../../intermediarios/manejadorErrores";
 import { registrarTransaccion } from "../transacciones/transacciones.servicio";
@@ -14,23 +12,27 @@ export type EntradaEjecutarTransferencia = {
   otpCode: string;
 };
 
-async function correoActual(idUsuario: string) {
-  const usuario = await prisma.user.findUnique({ where: { id: idUsuario, isActive: true }, select: { email: true } });
-  if (!usuario) throw new ErrorHttp(404, "Cuenta no encontrada");
-  return usuario.email;
+function generarReferencia() {
+  const aleatorio = (n: number) => Math.floor(Math.random() * n);
+  return `NV-${100 + aleatorio(900)} ${1000 + aleatorio(9000)} ${1000 + aleatorio(9000)}`;
 }
 
-export async function solicitarTransferencia(idUsuario: string) {
-  await solicitarOtpTransferencia(await correoActual(idUsuario));
+export async function solicitarTransferencia(correo: string) {
+  await solicitarOtpTransferencia(correo);
 }
 
-export async function ejecutarTransferencia(idUsuario: string, entrada: EntradaEjecutarTransferencia, metaSolicitud?: MetaSolicitud) {
+export async function ejecutarTransferencia(idUsuario: string, correo: string, entrada: EntradaEjecutarTransferencia, metaSolicitud?: MetaSolicitud) {
   // Verificar el código primero significa que uno incorrecto/expirado nunca
   // llega a revelar si la cuenta destino existe o tiene saldo suficiente.
-  await verificarOtpTransferencia(await correoActual(idUsuario), entrada.otpCode);
+  await verificarOtpTransferencia(correo, entrada.otpCode);
 
-  const beneficiario = await prisma.payee.findFirst({ where: { id: entrada.payeeId, userId: idUsuario } });
+  const [beneficiario, cuenta] = await Promise.all([
+    prisma.payee.findFirst({ where: { id: entrada.payeeId, userId: idUsuario } }),
+    prisma.account.findUnique({ where: { userId: idUsuario } }),
+  ]);
+
   if (!beneficiario) throw new ErrorHttp(404, "Beneficiario no encontrado");
+  if (!cuenta) throw new ErrorHttp(404, "Cuenta no encontrada");
 
   // Refleja las razones de rechazo reales de un banco (destino
   // cerrado/congelado) en vez de tener éxito en silencio — el saldo del
@@ -50,9 +52,51 @@ export async function ejecutarTransferencia(idUsuario: string, entrada: EntradaE
     });
   }
 
+  if (entrada.amount <= 0) {
+    throw new ErrorHttp(400, "El monto debe ser mayor a cero");
+  }
+  if (Number(cuenta.availableBalance) < entrada.amount) {
+    await registrarAuditoria({
+      userId: idUsuario,
+      category: "TRANSFERENCIA",
+      action: "transfer_failed_insufficient_balance",
+      success: false,
+      metadata: { payeeId: beneficiario.id, payeeName: beneficiario.name, amount: entrada.amount },
+      meta: metaSolicitud,
+    });
+    throw new ErrorHttp(400, "Saldo insuficiente");
+  }
+
+  // Ventana móvil de 24h en vez de un día calendario — evita los casos
+  // límite de zona horaria alrededor de la medianoche, manteniendo en la
+  // práctica el sentido de "límite diario".
+  const desde = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const enviadoRecientemente = await prisma.transaction.aggregate({
+    where: { accountId: cuenta.id, category: "TRANSFERENCIAS", kind: "DEBIT", createdAt: { gte: desde } },
+    _sum: { amount: true },
+  });
+  const yaEnviado = Number(enviadoRecientemente._sum.amount ?? 0);
+  const limiteEnLinea = Number(cuenta.limitOnline);
+  if (yaEnviado + entrada.amount > limiteEnLinea) {
+    await registrarAuditoria({
+      userId: idUsuario,
+      category: "TRANSFERENCIA",
+      action: "transfer_failed_limit_exceeded",
+      success: false,
+      metadata: { payeeId: beneficiario.id, payeeName: beneficiario.name, amount: entrada.amount, limitOnline: limiteEnLinea },
+      meta: metaSolicitud,
+    });
+    throw new ErrorHttp(422, "Superaste tu límite de transferencias en línea", {
+      reasonCode: "R-LIMIT",
+      reasonLabel: `Límite diario de S/ ${limiteEnLinea.toFixed(2)} superado`,
+    });
+  }
+
   const transaccion = await prisma.$transaction(async (tx) => {
-    const cuenta = await bloquearCuenta(tx, idUsuario);
-    await debitarConLimite(tx, cuenta, new Prisma.Decimal(entrada.amount), "online", metaSolicitud);
+    await tx.account.update({
+      where: { userId: idUsuario },
+      data: { availableBalance: { decrement: entrada.amount } },
+    });
 
     return registrarTransaccion(
       tx,
@@ -86,6 +130,7 @@ export async function ejecutarTransferencia(idUsuario: string, entrada: EntradaE
       payeeId: beneficiario.id,
       payeeName: beneficiario.name,
       payeeBank: beneficiario.bank,
+      payeeAccount: beneficiario.accountNumber,
       amount: entrada.amount,
       concept: entrada.concept,
     },
@@ -97,7 +142,7 @@ export async function ejecutarTransferencia(idUsuario: string, entrada: EntradaE
     amount: entrada.amount,
     concept: entrada.concept,
     payee: { name: beneficiario.name, bank: beneficiario.bank, accountNumber: beneficiario.accountNumber },
-    reference: `NV-${transaccion.id.toUpperCase()}`,
+    reference: generarReferencia(),
     createdAt: transaccion.createdAt,
   };
 }

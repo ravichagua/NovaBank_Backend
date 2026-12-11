@@ -1,0 +1,31 @@
+{
+  "setupTimeout": "90s",
+  "scenarios": {
+    "saldo": {
+      "executor": "constant-arrival-rate",
+      "exec": "saldo",
+      "rate": 3,
+      "timeUnit": "1s",
+      "duration": "10m",
+      "preAllocatedVUs": 10,
+      "gracefulStop": "10s"
+    },
+    "movimientos": {
+      "executor": "constant-arrival-rate",
+      "exec": "movimientos",
+      "rate": 2,
+      "timeUnit": "1s",
+      "duration": "10m",
+      "preAllocatedVUs": 10,
+      "gracefulStop": "10s"
+    }
+  },
+  "thresholds": {
+    "http_req_duration{scenario:saldo,expected_response:true}": ["p(95)<=800"],
+    "http_req_duration{scenario:movimientos,expected_response:true}": ["p(95)<=1200"],
+    "checks{scenario:saldo}": ["rate>0.99"],
+    "checks{scenario:movimientos}": ["rate>0.99"],
+    "respuestas_429": ["count==0"],
+    "dropped_iterations": ["count==0"]
+  }
+}

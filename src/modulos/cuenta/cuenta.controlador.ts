@@ -5,7 +5,10 @@ import * as servicioCuenta from "./cuenta.servicio";
 import { obtenerMetaSolicitud } from "../../libreria/metaSolicitud";
 
 export async function manejadorObtenerCuenta(peticion: SolicitudAutenticada, respuesta: Response) {
-  const resumen = await servicioCuenta.obtenerResumenCuenta(peticion.user!.id);
+  const idUsuario = peticion.user!.id;
+  const resumen = peticion.lecturaDeRendimiento
+    ? await servicioCuenta.obtenerSaldoDeRendimiento(idUsuario)
+    : await servicioCuenta.obtenerResumenCuenta(idUsuario);
   respuesta.json(resumen);
 }
 

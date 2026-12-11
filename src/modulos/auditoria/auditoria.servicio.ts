@@ -1,4 +1,4 @@
-import { AuditCategory, Prisma } from "../../generado/prisma/client";
+import { AuditCategory, Prisma } from "@prisma/client";
 import { prisma } from "../../libreria/prisma";
 import type { MetaSolicitud } from "../../libreria/metaSolicitud";
 
@@ -41,6 +41,32 @@ export async function registrarAuditoria(entrada: RecordAuditInput): Promise<voi
   } catch (error) {
     console.error("No se pudo registrar la auditoría", entrada.action, error);
   }
+}
+
+export interface ClientAuditEvent {
+  action: string;
+  screen?: string;
+  success?: boolean;
+  metadata?: Record<string, unknown>;
+}
+
+export async function recordClientEvents(idUsuario: string, eventos: ClientAuditEvent[], metaSolicitud: MetaSolicitud): Promise<void> {
+  if (eventos.length === 0) return;
+  const filas: Prisma.AuditLogCreateManyInput[] = eventos.map((evento) => ({
+    userId: idUsuario,
+    category: AuditCategory.NAVEGACION,
+    action: evento.action,
+    success: evento.success ?? true,
+    metadata: evento.metadata as Prisma.InputJsonValue | undefined,
+    screen: evento.screen,
+    ip: metaSolicitud.ip,
+    country: metaSolicitud.country,
+    city: metaSolicitud.city,
+    device: metaSolicitud.device,
+    platform: metaSolicitud.platform,
+    appVersion: metaSolicitud.appVersion,
+  }));
+  await prisma.auditLog.createMany({ data: filas });
 }
 
 

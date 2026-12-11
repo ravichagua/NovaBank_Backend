@@ -1,11 +1,10 @@
-import { Prisma } from "../../generado/prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../../libreria/prisma";
 import { ErrorHttp } from "../../intermediarios/manejadorErrores";
 import { registrarTransaccion } from "../transacciones/transacciones.servicio";
 import { verificarOtpPerfil } from "../verificacion/otp.servicio";
 import { cifrar, descifrar } from "../../libreria/criptografia";
 import { registrarAuditoria } from "../auditoria/auditoria.servicio";
-import { actualizarReservasVencidas } from "../retiros/retiros.servicio";
 import type { MetaSolicitud } from "../../libreria/metaSolicitud";
 
 // Una pequeña línea de crédito inicial para que una cuenta nueva no quede
@@ -87,10 +86,18 @@ export async function crearCuentaParaUsuario(db: Db, idUsuario: string) {
   throw new ErrorHttp(500, "No se pudo crear la cuenta, intenta de nuevo");
 }
 
+export async function obtenerSaldoDeRendimiento(idUsuario: string) {
+  const cuenta = await prisma.account.findUnique({
+    where: { userId: idUsuario },
+    select: { availableBalance: true },
+  });
+  if (!cuenta) throw new ErrorHttp(404, "Cuenta no encontrada");
+  return { availableBalance: Number(cuenta.availableBalance) };
+}
+
 export async function obtenerResumenCuenta(idUsuario: string) {
-  const encontrada = await prisma.account.findUnique({ where: { userId: idUsuario } });
-  if (!encontrada) throw new ErrorHttp(404, "Cuenta no encontrada");
-  const cuenta = await actualizarReservasVencidas(encontrada);
+  const cuenta = await prisma.account.findUnique({ where: { userId: idUsuario } });
+  if (!cuenta) throw new ErrorHttp(404, "Cuenta no encontrada");
 
   const deudaTarjeta = Number(cuenta.cardDebt);
   const pagoMinimo = deudaTarjeta > 0 ? Math.round(Math.max(deudaTarjeta * 0.05, 20) * 100) / 100 : 0;
@@ -162,11 +169,10 @@ export async function pagarTarjeta(idUsuario: string, monto: number, metaSolicit
   }
 
   await prisma.$transaction(async (tx) => {
-    const actualizada = await tx.account.updateMany({
-      where: { userId: idUsuario, availableBalance: { gte: monto }, cardDebt: { gte: monto } },
+    await tx.account.update({
+      where: { userId: idUsuario },
       data: { availableBalance: { decrement: monto }, cardDebt: { decrement: monto } },
     });
-    if (!actualizada.count) throw new ErrorHttp(409, "El saldo o la deuda cambiaron, vuelve a consultar");
     await registrarTransaccion(
       tx,
       idUsuario,

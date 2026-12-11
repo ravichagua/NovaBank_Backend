@@ -3,29 +3,14 @@ services:
     name: novabank-api
     runtime: node
     plan: free
-    buildCommand: npm ci --include=dev && npm run build && npm run prisma:migrate
+    buildCommand: npm install --include=dev && npm run build && npx prisma migrate deploy
     startCommand: npm start
-    healthCheckPath: /health/db
     envVars:
       - key: NODE_ENV
         value: production
       - key: DATABASE_URL
         sync: false
       - key: CORS_ORIGIN
-        sync: false
-      - key: ENCRYPTION_KEY
-        sync: false
-      - key: DNI_PROVIDER_TOKEN
-        sync: false
-      - key: FACEPP_API_KEY
-        sync: false
-      - key: FACEPP_API_SECRET
-        sync: false
-      - key: CLOUDINARY_CLOUD_NAME
-        sync: false
-      - key: CLOUDINARY_API_KEY
-        sync: false
-      - key: CLOUDINARY_API_SECRET
         sync: false
       - key: JWT_ACCESS_SECRET
         generateValue: true

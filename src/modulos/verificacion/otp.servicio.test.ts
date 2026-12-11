@@ -9,14 +9,9 @@ const emailOtpCreate = jest.fn();
 const emailOtpFindFirst = jest.fn();
 const emailOtpUpdate = jest.fn();
 const enviarCorreo = jest.fn();
-const otpTx = {
-  $executeRaw: jest.fn(),
-  emailOtp: { updateMany: emailOtpUpdateMany, create: emailOtpCreate },
-};
 
 jest.mock("../../libreria/prisma", () => ({
   prisma: {
-    $transaction: (operacion: (tx: typeof otpTx) => unknown) => operacion(otpTx),
     bloqueoOtp: {
       findUnique: bloqueoFindUnique,
       upsert: bloqueoUpsert,
@@ -50,13 +45,13 @@ describe("servicio OTP", () => {
     bloqueoFindUnique.mockResolvedValue(null);
     bloqueoUpsert.mockResolvedValue({ intentos: 1 });
     bloqueoDeleteMany.mockResolvedValue({});
-    emailOtpUpdateMany.mockResolvedValue({ count: 1 });
+    emailOtpUpdateMany.mockResolvedValue({});
     emailOtpCreate.mockResolvedValue({});
     emailOtpUpdate.mockResolvedValue({});
   });
 
   it("solicita un código y envía el correo", async () => {
-    const randomSpy = jest.spyOn(crypto, "randomInt").mockReturnValue(100000 as never);
+    const randomSpy = jest.spyOn(Math, "random").mockReturnValue(0);
 
     await expect(solicitarOtpRegistro("user@example.com")).resolves.toBeUndefined();
 
@@ -93,7 +88,7 @@ describe("servicio OTP", () => {
       .rejects.toMatchObject({ status: 400, message: "Código incorrecto" });
     expect(emailOtpUpdate).toHaveBeenCalledWith({
       where: { id: "otp-1" },
-      data: { attempts: { increment: 1 } },
+      data: { attempts: 1 },
     });
     expect(bloqueoUpsert).toHaveBeenCalled();
   });
@@ -106,14 +101,14 @@ describe("servicio OTP", () => {
     });
 
     await verificarOtpRegistro("user@example.com", "100000");
-    expect(emailOtpUpdateMany).toHaveBeenCalledWith({
-      where: { id: "otp-1", consumedAt: null, expiresAt: { gt: expect.any(Date) }, attempts: { lt: 5 } },
+    expect(emailOtpUpdate).toHaveBeenCalledWith({
+      where: { id: "otp-1" },
       data: { consumedAt: expect.any(Date) },
     });
 
-    emailOtpUpdateMany.mockClear();
+    emailOtpUpdate.mockClear();
     await verificarOtpRegistroPrevio("user@example.com", "100000");
-    expect(emailOtpUpdateMany).not.toHaveBeenCalled();
+    expect(emailOtpUpdate).not.toHaveBeenCalled();
   });
 
   it("rechaza un código bloqueado temporalmente", async () => {

@@ -7,7 +7,6 @@ import { z } from "zod";
 export const esquemaContrasena = z
   .string()
   .min(10, "La contraseña debe tener al menos 10 caracteres")
-  .max(256, "La contraseña debe tener como máximo 256 caracteres")
   .regex(/[a-z]/, "Debe incluir una minúscula")
   .regex(/[A-Z]/, "Debe incluir una mayúscula")
   .regex(/[0-9]/, "Debe incluir un número");

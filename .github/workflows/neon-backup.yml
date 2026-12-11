@@ -1,0 +1,57 @@
+name: Respaldo de Neon
+
+on:
+  schedule:
+    - cron: '17 2,14 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Generar y verificar el respaldo
+        shell: bash
+        env:
+          NEON_BACKUP_DATABASE_URL: ${{ secrets.NEON_BACKUP_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          : "${NEON_BACKUP_DATABASE_URL:?Configura el secreto NEON_BACKUP_DATABASE_URL}"
+          umask 077
+          mkdir respaldo
+
+          docker run --rm --user "$(id -u):$(id -g)" \
+            --env NEON_BACKUP_DATABASE_URL \
+            --volume "$PWD/respaldo:/respaldo" \
+            --workdir /respaldo \
+            postgres:18 bash -euc '
+              inicio_utc=$(date -u +%FT%TZ)
+              inicio_segundos=$(date +%s)
+              pg_dump --dbname="$NEON_BACKUP_DATABASE_URL" --format=custom \
+                --no-password --file=novabank.dump
+              fin_segundos=$(date +%s)
+              fin_utc=$(date -u +%FT%TZ)
+
+              pg_restore --list novabank.dump >/dev/null
+              sha256sum novabank.dump > SHA256SUMS
+              {
+                printf "Inicio del respaldo (UTC): %s\n" "$inicio_utc"
+                printf "Fin del respaldo (UTC): %s\n" "$fin_utc"
+                printf "Duración de pg_dump (s): %s\n" "$((fin_segundos - inicio_segundos))"
+                printf "Tamaño del dump (bytes): %s\n" "$(stat -c %s novabank.dump)"
+                pg_dump --version
+                cat SHA256SUMS
+              } > metadatos.txt
+            '
+          cat respaldo/metadatos.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar respaldo y evidencia
+        uses: actions/upload-artifact@v7
+        with:
+          name: novabank-respaldo-${{ github.run_id }}-${{ github.run_attempt }}
+          path: respaldo/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

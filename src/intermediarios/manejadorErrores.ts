@@ -1,5 +1,5 @@
 import { NextFunction, Request, Response } from "express";
-import { z, ZodError } from "zod";
+import { ZodError } from "zod";
 import { env } from "../configuracion/entorno";
 
 export class ErrorHttp extends Error {
@@ -17,24 +17,13 @@ export function notFoundHandler(_peticion: Request, respuesta: Response): void {
 // de implementación a quien llame.
 export function errorHandler(error: unknown, _peticion: Request, respuesta: Response, _siguiente: NextFunction): void {
   if (error instanceof ZodError) {
-    respuesta.status(400).json({ error: "Datos inválidos", details: z.flattenError(error) });
+    respuesta.status(400).json({ error: "Datos inválidos", details: error.flatten() });
     return;
   }
 
   if (error instanceof ErrorHttp) {
     respuesta.status(error.status).json({ error: error.message, ...(error.details ?? {}) });
     return;
-  }
-
-  if (error instanceof Error && "type" in error) {
-    if (error.type === "entity.too.large") {
-      respuesta.status(413).json({ error: "El cuerpo de la solicitud excede el límite permitido" });
-      return;
-    }
-    if (error.type === "encoding.unsupported" || error.type === "charset.unsupported") {
-      respuesta.status(415).json({ error: "Codificación de la solicitud no compatible" });
-      return;
-    }
   }
 
   // express.json() lanza un SyntaxError (body-parser le pone status 400)

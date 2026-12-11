@@ -5,4 +5,5 @@ coverage/
 .env.*.local
 *.log
 .DS_Store
-src/generado/
+resultado-sla.json
+informe-complejidad-ciclomatica.md

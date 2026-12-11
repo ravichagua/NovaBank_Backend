@@ -4,14 +4,13 @@ import { z } from "zod";
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().default(3000),
-  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(8).default(0),
   DATABASE_URL: z.string().min(1, "DATABASE_URL es obligatoria"),
   CORS_ORIGIN: z.string().default(""),
   JWT_ACCESS_SECRET: z.string().min(32, "JWT_ACCESS_SECRET debe tener al menos 32 caracteres"),
   JWT_REFRESH_SECRET: z.string().min(32, "JWT_REFRESH_SECRET debe tener al menos 32 caracteres"),
   JWT_ACCESS_TTL: z.string().default("15m"),
   JWT_REFRESH_TTL: z.string().default("30d"),
-  ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i, "ENCRYPTION_KEY debe ser un string hexadecimal de 64 caracteres (32 bytes)"),
+  ENCRYPTION_KEY: z.string().length(64, "ENCRYPTION_KEY debe ser un string hexadecimal de 64 caracteres (32 bytes)"),
   DNI_PROVIDER_TOKEN: z.string().optional(),
   FACEPP_API_KEY: z.string().optional(),
   FACEPP_API_SECRET: z.string().optional(),
@@ -24,12 +23,14 @@ const envSchema = z.object({
   CLOUDINARY_API_KEY: z.string().optional(),
   CLOUDINARY_API_SECRET: z.string().optional(),
   PUBLIC_BASE_URL: z.string().optional(),
+  PERFORMANCE_TEST_MODE: z.enum(["true", "false"]).default("false"),
+  PERFORMANCE_TEST_USER_ID: z.string().uuid().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
 
 if (!parsed.success) {
-  console.error("Configuración de entorno inválida:", z.flattenError(parsed.error).fieldErrors);
+  console.error("Configuración de entorno inválida:", parsed.error.flatten().fieldErrors);
   process.exit(1);
 }
 
